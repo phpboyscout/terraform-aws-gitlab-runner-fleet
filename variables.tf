@@ -63,6 +63,12 @@ variable "manager_instance_type" {
   default     = "t3.micro"
 }
 
+variable "manager_ami_id" {
+  description = "Amazon Linux 2023 (x86_64) image for the manager. Null takes the newest at each apply, so an apply after a new image is released replaces the manager, which holds the connection to every running job. Set it to choose when that happens."
+  type        = string
+  default     = null
+}
+
 variable "manager_root_volume_size" {
   description = "Manager root volume size (GB). It stores no build artifacts."
   type        = number

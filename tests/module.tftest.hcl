@@ -112,3 +112,21 @@ run "the_cache_bucket_can_be_destroyed_with_objects_in_it" {
     error_message = "Destroying the fleet must not fail on leftover cache objects."
   }
 }
+
+run "the_manager_image_can_be_pinned" {
+  variables {
+    manager_ami_id = "ami-0123456789abcdef0"
+  }
+
+  assert {
+    condition     = aws_launch_template.manager.image_id == "ami-0123456789abcdef0" && length(data.aws_ami.manager) == 0
+    error_message = "A pinned image must be used as given, without looking up the newest."
+  }
+}
+
+run "aws_launches_no_workers_of_its_own" {
+  assert {
+    condition     = contains(aws_autoscaling_group.worker.suspended_processes, "AZRebalance")
+    error_message = "Rebalancing between zones must stay off."
+  }
+}

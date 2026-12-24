@@ -24,6 +24,8 @@ data "aws_ami" "worker" {
 
 # Amazon Linux 2023 for the manager (awscli + ssm-agent baked in).
 data "aws_ami" "manager" {
+  count = var.manager_ami_id == null ? 1 : 0
+
   most_recent = true
   owners      = ["amazon"]
 
@@ -377,7 +379,9 @@ resource "aws_autoscaling_group" "worker" {
   # using (it logs "new instances are not protected from scale in" and
   # detaches/terminates them itself otherwise).
   protect_from_scale_in = true
-  vpc_zone_identifier   = var.subnet_ids
+  # The fleeting plugin asks for this: a rebalance launches workers it didn't request.
+  suspended_processes = ["AZRebalance"]
+  vpc_zone_identifier = var.subnet_ids
 
   mixed_instances_policy {
     instances_distribution {
@@ -418,7 +422,7 @@ resource "aws_autoscaling_group" "worker" {
 
 resource "aws_launch_template" "manager" {
   name_prefix            = "${var.name_prefix}-manager-"
-  image_id               = data.aws_ami.manager.id
+  image_id               = var.manager_ami_id == null ? data.aws_ami.manager[0].id : var.manager_ami_id
   instance_type          = var.manager_instance_type
   user_data              = local.manager_user_data
   vpc_security_group_ids = [aws_security_group.manager.id]
