@@ -266,3 +266,22 @@ variable "manager_ssm_access" {
   type        = bool
   default     = true
 }
+
+# --- alarms ------------------------------------------------------------
+
+variable "alarm_actions" {
+  description = "ARNs told when the manager is missing for 30 minutes, or when the fleet hasn't scaled to zero for worker_alarm_hours, such as an SNS topic. Empty creates no alarms."
+  type        = list(string)
+  default     = []
+}
+
+variable "worker_alarm_hours" {
+  description = "Hours without scaling to zero before the worker alarm fires. Raise it if the fleet is normally busy for longer."
+  type        = number
+  default     = 6
+
+  validation {
+    condition     = var.worker_alarm_hours >= 1 && var.worker_alarm_hours <= 24 && floor(var.worker_alarm_hours) == var.worker_alarm_hours
+    error_message = "Use a whole number of hours from 1 to 24."
+  }
+}

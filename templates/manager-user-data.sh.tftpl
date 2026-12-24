@@ -47,3 +47,14 @@ sed -i "s|__RUNNER_TOKEN__|$${TOKEN}|" /etc/gitlab-runner/config.toml
 
 systemctl enable gitlab-runner
 systemctl restart gitlab-runner
+
+# The group keeps this instance only once the runner has reached GitLab.
+# If it never does, the launch hook times out and the group replaces it.
+until systemctl is-active --quiet gitlab-runner && gitlab-runner verify; do
+  sleep 15
+done
+IMDS_TOKEN="$(curl -fsS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' http://169.254.169.254/latest/api/token)"
+INSTANCE_ID="$(curl -fsS -H "X-aws-ec2-metadata-token: $IMDS_TOKEN" http://169.254.169.254/latest/meta-data/instance-id)"
+aws autoscaling complete-lifecycle-action --region '${region}' \
+  --auto-scaling-group-name '${manager_asg_name}' --lifecycle-hook-name '${boot_hook_name}' \
+  --lifecycle-action-result CONTINUE --instance-id "$INSTANCE_ID"

@@ -38,7 +38,11 @@ data "aws_ami" "manager" {
 locals {
   worker_asg_name = "${var.name_prefix}-asg"
   worker_username = "ubuntu"
-  cache_bucket    = var.enable_s3_cache ? (var.cache_s3_bucket != null ? var.cache_s3_bucket : aws_s3_bucket.cache[0].bucket) : ""
+
+  # Named here because the manager's role and boot script need them before the group exists.
+  manager_asg_name = "${var.name_prefix}-manager"
+  boot_hook_name   = "runner-ready"
+  cache_bucket     = var.enable_s3_cache ? (var.cache_s3_bucket != null ? var.cache_s3_bucket : aws_s3_bucket.cache[0].bucket) : ""
 
   config_toml = templatefile("${path.module}/templates/config.toml.tftpl", {
     max_instances           = var.max_instances
@@ -59,10 +63,12 @@ locals {
   })
 
   manager_user_data = base64encode(templatefile("${path.module}/templates/manager-user-data.sh.tftpl", {
-    runner_version  = var.runner_agent_version
-    ssm_token_param = var.runner_token_ssm_parameter_name
-    region          = data.aws_region.current.region
-    config_toml     = local.config_toml
+    runner_version   = var.runner_agent_version
+    ssm_token_param  = var.runner_token_ssm_parameter_name
+    region           = data.aws_region.current.region
+    config_toml      = local.config_toml
+    manager_asg_name = local.manager_asg_name
+    boot_hook_name   = local.boot_hook_name
   }))
 
   worker_user_data = base64encode(templatefile("${path.module}/templates/worker-user-data.sh.tftpl", {
@@ -274,6 +280,12 @@ data "aws_iam_policy_document" "manager" {
   }
 
   statement {
+    sid       = "ReportReady"
+    actions   = ["autoscaling:CompleteLifecycleAction"]
+    resources = ["arn:${data.aws_partition.current.partition}:autoscaling:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:autoScalingGroup:*:autoScalingGroupName/${local.manager_asg_name}"]
+  }
+
+  statement {
     sid       = "RunnerToken"
     actions   = ["ssm:GetParameter"]
     resources = ["arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${var.runner_token_ssm_parameter_name}"]
@@ -443,6 +455,7 @@ resource "aws_autoscaling_group" "worker" {
   protect_from_scale_in = true
   # The fleeting plugin asks for this: a rebalance launches workers it didn't request.
   suspended_processes = ["AZRebalance"]
+  enabled_metrics     = ["GroupInServiceInstances"]
   vpc_zone_identifier = var.subnet_ids
 
   mixed_instances_policy {
@@ -521,7 +534,7 @@ resource "aws_launch_template" "manager" {
 }
 
 resource "aws_autoscaling_group" "manager" {
-  name                = "${var.name_prefix}-manager"
+  name                = local.manager_asg_name
   min_size            = 1
   max_size            = 1
   desired_capacity    = 1
@@ -550,6 +563,17 @@ resource "aws_autoscaling_group" "manager" {
     version = aws_launch_template.manager.latest_version
   }
 
+  enabled_metrics = ["GroupInServiceInstances"]
+
+  # A manager joins the group only when its boot script says the runner works.
+  # AWS adds this hook only when it creates the group.
+  initial_lifecycle_hook {
+    name                 = local.boot_hook_name
+    lifecycle_transition = "autoscaling:EC2_INSTANCE_LAUNCHING"
+    default_result       = "ABANDON"
+    heartbeat_timeout    = 540 # under OpenTofu's 10-minute wait for a new group
+  }
+
   # Roll the manager when the launch template (config/version) changes.
   instance_refresh {
     strategy = "Rolling"
@@ -563,4 +587,44 @@ resource "aws_autoscaling_group" "manager" {
     value               = "${var.name_prefix}-manager"
     propagate_at_launch = true
   }
+}
+
+# --- alarms -----------------------------------------------------------
+
+resource "aws_cloudwatch_metric_alarm" "manager_missing" {
+  count = length(var.alarm_actions) > 0 ? 1 : 0
+
+  alarm_name          = "${var.name_prefix}-manager-missing"
+  alarm_description   = "No working fleet manager for 30 minutes: jobs aren't being picked up, and idle workers aren't being removed."
+  namespace           = "AWS/AutoScaling"
+  metric_name         = "GroupInServiceInstances"
+  dimensions          = { AutoScalingGroupName = aws_autoscaling_group.manager.name }
+  statistic           = "Maximum"
+  period              = 300
+  evaluation_periods  = 6
+  comparison_operator = "LessThanThreshold"
+  threshold           = 1
+  treat_missing_data  = "breaching"
+  alarm_actions       = var.alarm_actions
+  ok_actions          = var.alarm_actions
+  tags                = var.tags
+}
+
+resource "aws_cloudwatch_metric_alarm" "workers_never_idle" {
+  count = length(var.alarm_actions) > 0 ? 1 : 0
+
+  alarm_name          = "${var.name_prefix}-workers-never-idle"
+  alarm_description   = "The fleet hasn't scaled to zero for ${var.worker_alarm_hours} hours: it is busy, or workers have been left running."
+  namespace           = "AWS/AutoScaling"
+  metric_name         = "GroupInServiceInstances"
+  dimensions          = { AutoScalingGroupName = aws_autoscaling_group.worker.name }
+  statistic           = "Minimum"
+  period              = 3600
+  evaluation_periods  = var.worker_alarm_hours
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = var.alarm_actions
+  ok_actions          = var.alarm_actions
+  tags                = var.tags
 }

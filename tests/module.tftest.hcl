@@ -191,6 +191,35 @@ run "the_boot_script_is_quiet_and_pinned" {
   }
 }
 
+run "a_manager_that_never_starts_is_not_kept" {
+  assert {
+    condition = alltrue([
+      for hook in aws_autoscaling_group.manager.initial_lifecycle_hook :
+      hook.default_result == "ABANDON" && hook.lifecycle_transition == "autoscaling:EC2_INSTANCE_LAUNCHING" && strcontains(base64decode(local.manager_user_data), "--lifecycle-hook-name '${hook.name}'")
+    ]) && length(aws_autoscaling_group.manager.initial_lifecycle_hook) == 1
+    error_message = "A launch hook the boot script completes must hold back a manager that hasn't started."
+  }
+
+  assert {
+    condition     = length(aws_cloudwatch_metric_alarm.manager_missing) == 0 && length(aws_cloudwatch_metric_alarm.workers_never_idle) == 0
+    error_message = "No alarms without somewhere to send them."
+  }
+}
+
+run "alarms_watch_both_groups" {
+  variables {
+    alarm_actions = ["arn:aws:sns:eu-west-2:111122223333:alerts"]
+  }
+
+  assert {
+    condition = (
+      aws_cloudwatch_metric_alarm.manager_missing[0].dimensions.AutoScalingGroupName == aws_autoscaling_group.manager.name &&
+      aws_cloudwatch_metric_alarm.workers_never_idle[0].dimensions.AutoScalingGroupName == aws_autoscaling_group.worker.name
+    )
+    error_message = "Each alarm must watch its own group."
+  }
+}
+
 run "a_floating_plugin_version_is_refused" {
   command = plan
 

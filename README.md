@@ -60,6 +60,8 @@ and later treat `required_version` as a statement, not a gate
 | ---- | ---- |
 | [aws_autoscaling_group.manager](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/autoscaling_group) | resource |
 | [aws_autoscaling_group.worker](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/autoscaling_group) | resource |
+| [aws_cloudwatch_metric_alarm.manager_missing](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
+| [aws_cloudwatch_metric_alarm.workers_never_idle](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/cloudwatch_metric_alarm) | resource |
 | [aws_efs_file_system.cache](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/efs_file_system) | resource |
 | [aws_efs_mount_target.cache](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/efs_mount_target) | resource |
 | [aws_iam_instance_profile.manager](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_instance_profile) | resource |
@@ -83,6 +85,7 @@ and later treat `required_version` as a statement, not a gate
 
 | Name | Description | Type | Default | Required |
 | ---- | ----------- | ---- | ------- | :------: |
+| <a name="input_alarm_actions"></a> [alarm\_actions](#input\_alarm\_actions) | ARNs told when the manager is missing for 30 minutes, or when the fleet hasn't scaled to zero for worker\_alarm\_hours, such as an SNS topic. Empty creates no alarms. | `list(string)` | `[]` | no |
 | <a name="input_cache_s3_bucket"></a> [cache\_s3\_bucket](#input\_cache\_s3\_bucket) | Optional existing S3 bucket for the distributed GitLab cache (cache: keys, e.g. tofu-plugin-cache). When null and enable\_s3\_cache is true the module creates one. | `string` | `null` | no |
 | <a name="input_capacity_per_instance"></a> [capacity\_per\_instance](#input\_capacity\_per\_instance) | Jobs a single worker runs concurrently. 1 keeps the max\_instances ceiling equal to the concurrent-job ceiling. | `number` | `1` | no |
 | <a name="input_ebs_kms_key_arn"></a> [ebs\_kms\_key\_arn](#input\_ebs\_kms\_key\_arn) | ARN of the CMK encrypting worker/manager EBS volumes (the account's EBS default key). The module grants the Auto Scaling service-linked role use of it — required when the account enforces CMK EBS encryption, or ASG instances die with Client.InvalidKMSKey.InvalidState (D13). Null skips the grant (AWS-managed key in use). | `string` | `null` | no |
@@ -109,6 +112,7 @@ and later treat `required_version` as a statement, not a gate
 | <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | Subnet IDs for the manager and the worker ASG (public subnets in the ops design — no NAT). Spread across AZs for spot resilience. | `list(string)` | n/a | yes |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags applied to every taggable resource the module creates. | `map(string)` | `{}` | no |
 | <a name="input_vpc_id"></a> [vpc\_id](#input\_vpc\_id) | VPC the manager and workers run in. | `string` | n/a | yes |
+| <a name="input_worker_alarm_hours"></a> [worker\_alarm\_hours](#input\_worker\_alarm\_hours) | Hours without scaling to zero before the worker alarm fires. Raise it if the fleet is normally busy for longer. | `number` | `6` | no |
 | <a name="input_worker_ami_name_filter"></a> [worker\_ami\_name\_filter](#input\_worker\_ami\_name\_filter) | AMI name filter for the worker AMI (default: Ubuntu 24.04 amd64). | `string` | `"ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"` | no |
 | <a name="input_worker_ami_owners"></a> [worker\_ami\_owners](#input\_worker\_ami\_owners) | AMI owner account IDs for the worker AMI lookup (default: Canonical). | `list(string)` | <pre>[<br/>  "099720109477"<br/>]</pre> | no |
 | <a name="input_worker_instance_types"></a> [worker\_instance\_types](#input\_worker\_instance\_types) | amd64 instance types for the spot worker pool (mixed-instances). Job images are amd64. More types = better spot availability. | `list(string)` | <pre>[<br/>  "m7i-flex.large",<br/>  "c7i-flex.large",<br/>  "m6i.large",<br/>  "c6i.large",<br/>  "t3.large"<br/>]</pre> | no |
