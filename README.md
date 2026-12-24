@@ -31,6 +31,26 @@ module "runner_fleet" {
 }
 ```
 
+## Jobs share a worker
+
+By default a worker runs up to 100 jobs, one after another, from any project the
+runner serves. Job containers are privileged, so a job can take over its worker
+and read the secrets of the jobs that run there after it. Use the default only
+if you trust every project that can use the runner.
+
+To give every job its own worker, set both of these:
+
+```hcl
+worker_max_jobs       = 1
+capacity_per_instance = 1
+```
+
+Each job then waits for a new worker to start, and starts without the images and
+Rust cache that earlier jobs left on the disk. Jobs still share the S3
+and EFS caches, which are on by default.
+
+## Documentation
+
 Full documentation: **https://aws-gitlab-runner-fleet.iac.phpboyscout.uk**. The
 input and output tables below are generated from the module source.
 
@@ -116,6 +136,7 @@ and later treat `required_version` as a statement, not a gate
 | <a name="input_worker_ami_name_filter"></a> [worker\_ami\_name\_filter](#input\_worker\_ami\_name\_filter) | AMI name filter for the worker AMI (default: Ubuntu 24.04 amd64). | `string` | `"ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"` | no |
 | <a name="input_worker_ami_owners"></a> [worker\_ami\_owners](#input\_worker\_ami\_owners) | AMI owner account IDs for the worker AMI lookup (default: Canonical). | `list(string)` | <pre>[<br/>  "099720109477"<br/>]</pre> | no |
 | <a name="input_worker_instance_types"></a> [worker\_instance\_types](#input\_worker\_instance\_types) | amd64 instance types for the spot worker pool (mixed-instances). Job images are amd64. More types = better spot availability. | `list(string)` | <pre>[<br/>  "m7i-flex.large",<br/>  "c7i-flex.large",<br/>  "m6i.large",<br/>  "c6i.large",<br/>  "t3.large"<br/>]</pre> | no |
+| <a name="input_worker_max_jobs"></a> [worker\_max\_jobs](#input\_worker\_max\_jobs) | Jobs a worker runs before it is replaced. Jobs that share a worker can reach each other's secrets; set this and capacity\_per\_instance to 1 to give every job its own worker. See the README. | `number` | `100` | no |
 | <a name="input_worker_root_volume_size"></a> [worker\_root\_volume\_size](#input\_worker\_root\_volume\_size) | Worker root volume size (GB). Holds Docker images plus the worker-local Rust caches (CARGO\_HOME and every project's RUST\_CACHE\_DIR, which persist for the worker's life), so it needs generous headroom; 8 GB (the usual default) is far too small (D15). | `number` | `200` | no |
 | <a name="input_worker_volume_type"></a> [worker\_volume\_type](#input\_worker\_volume\_type) | Worker root volume type. | `string` | `"gp3"` | no |
 

@@ -34,6 +34,24 @@ module "runner_fleet" {
 Every input and output, with its default, is in the generated tables in the
 [README](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/blob/main/README.md#inputs).
 
+## Jobs share a worker
+
+By default a worker runs up to 100 jobs, one after another, from any project the
+runner serves. Job containers are privileged, so a job can take over its worker
+and read the secrets of the jobs that run there after it. Use the default only
+if you trust every project that can use the runner.
+
+To give every job its own worker, set both of these:
+
+```hcl
+worker_max_jobs       = 1
+capacity_per_instance = 1
+```
+
+Each job then waits for a new worker to start, and starts without the images and
+Rust cache that earlier jobs left on the disk. Jobs still share the S3
+and EFS caches, which are on by default.
+
 ## Further reading
 
 The blog carries a curated route through this subject: **[Infrastructure with AWS and OpenTofu](https://phpboyscout.uk/topics/infrastructure/)** collects

@@ -43,7 +43,7 @@ connection_max_age = "15m"
     capacity_per_instance = ${capacity_per_instance}
     update_interval = "1m"
     update_interval_when_expecting = "2s"
-    max_use_count = 100
+    max_use_count = ${worker_max_jobs}
     max_instances = ${max_instances}
     instance_ready_command = "cloud-init status --wait"
 

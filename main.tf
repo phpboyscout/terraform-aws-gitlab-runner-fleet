@@ -49,6 +49,7 @@ locals {
     runner_name             = "${var.name_prefix}-manager"
     gitlab_url              = var.gitlab_url
     capacity_per_instance   = var.capacity_per_instance
+    worker_max_jobs         = var.worker_max_jobs
     idle_time               = var.idle_time
     worker_asg_name         = local.worker_asg_name
     worker_username         = local.worker_username

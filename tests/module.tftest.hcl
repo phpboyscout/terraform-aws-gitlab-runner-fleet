@@ -229,3 +229,14 @@ run "a_floating_plugin_version_is_refused" {
 
   expect_failures = [var.fleeting_plugin_version]
 }
+
+run "a_worker_can_be_limited_to_one_job" {
+  variables {
+    worker_max_jobs = 1
+  }
+
+  assert {
+    condition     = can(regex("(?m)^\\s*max_use_count = 1$", local.config_toml)) && can(regex("(?m)^\\s*capacity_per_instance = 1$", local.config_toml))
+    error_message = "worker_max_jobs must reach max_use_count, and one job at a time must stay the default."
+  }
+}

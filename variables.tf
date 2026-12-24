@@ -130,6 +130,17 @@ variable "max_instances" {
   }
 }
 
+variable "worker_max_jobs" {
+  description = "Jobs a worker runs before it is replaced. Jobs that share a worker can reach each other's secrets; set this and capacity_per_instance to 1 to give every job its own worker. See the README."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.worker_max_jobs >= 1 && floor(var.worker_max_jobs) == var.worker_max_jobs
+    error_message = "Use a whole number of jobs, 1 or more."
+  }
+}
+
 variable "capacity_per_instance" {
   description = "Jobs a single worker runs concurrently. 1 keeps the max_instances ceiling equal to the concurrent-job ceiling."
   type        = number
