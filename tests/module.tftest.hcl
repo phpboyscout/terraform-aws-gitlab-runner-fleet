@@ -105,3 +105,10 @@ run "without_an_s3_cache" {
     error_message = "Turning the S3 cache off must remove both the bucket and its config."
   }
 }
+
+run "the_cache_bucket_can_be_destroyed_with_objects_in_it" {
+  assert {
+    condition     = aws_s3_bucket.cache[0].force_destroy
+    error_message = "Destroying the fleet must not fail on leftover cache objects."
+  }
+}

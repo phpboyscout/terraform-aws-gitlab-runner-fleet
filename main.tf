@@ -79,6 +79,9 @@ resource "aws_s3_bucket" "cache" {
 
   bucket = "${var.name_prefix}-${data.aws_caller_identity.current.account_id}-cache"
   tags   = var.tags
+
+  # Holds only cache that jobs can rebuild.
+  force_destroy = true
 }
 
 resource "aws_s3_bucket_lifecycle_configuration" "cache" {
