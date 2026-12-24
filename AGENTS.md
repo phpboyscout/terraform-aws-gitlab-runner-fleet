@@ -90,9 +90,9 @@ cache. `/opt/rust-cache` is worker-local disk, created before the mount, because
 NFS (infra spec 0027, issue #2). Read that spec before moving anything onto the
 shared cache.
 
-**Three things float that look pinned**: the worker AMI (`data.aws_ami.worker`),
-the manager AMI unless the
-caller sets `manager_ami_id`, and the fleeting plugin (`aws:latest`, installed at boot).
+**Two things float that look pinned**: the worker AMI (`data.aws_ami.worker`),
+and the manager AMI unless the
+caller sets `manager_ami_id`.
 
 ## Working here
 

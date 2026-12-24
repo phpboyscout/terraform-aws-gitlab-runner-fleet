@@ -39,7 +39,7 @@ connection_max_age = "15m"
 %{ endif ~}
 
   [runners.autoscaler]
-    plugin = "aws:latest"
+    plugin = "aws:${fleeting_plugin_version}"
     capacity_per_instance = ${capacity_per_instance}
     update_interval = "1m"
     update_interval_when_expecting = "2s"

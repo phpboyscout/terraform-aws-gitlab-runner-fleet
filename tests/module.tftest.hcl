@@ -173,3 +173,30 @@ run "a_customer_key_for_the_token_is_granted" {
     error_message = "A caller's own key must be granted by its ARN."
   }
 }
+
+run "the_boot_script_is_quiet_and_pinned" {
+  assert {
+    condition     = !can(regex("(?m)^\\s*set\\s+(-[a-wyz]*x|-o\\s+xtrace)", base64decode(local.manager_user_data)))
+    error_message = "The boot script must not trace: it handles the runner token."
+  }
+
+  assert {
+    condition     = !can(regex("\\|\\s*(sudo\\s+)?(ba)?sh\\b", base64decode(local.manager_user_data)))
+    error_message = "The boot script must not pipe a download into a shell."
+  }
+
+  assert {
+    condition     = can(regex("(?m)^\\s*plugin = \"aws:[0-9]+\\.[0-9]+\\.[0-9]+\"$", local.config_toml))
+    error_message = "config.toml must name an exact plugin version."
+  }
+}
+
+run "a_floating_plugin_version_is_refused" {
+  command = plan
+
+  variables {
+    fleeting_plugin_version = "latest"
+  }
+
+  expect_failures = [var.fleeting_plugin_version]
+}

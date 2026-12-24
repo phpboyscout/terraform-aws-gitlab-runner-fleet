@@ -41,20 +41,21 @@ locals {
   cache_bucket    = var.enable_s3_cache ? (var.cache_s3_bucket != null ? var.cache_s3_bucket : aws_s3_bucket.cache[0].bucket) : ""
 
   config_toml = templatefile("${path.module}/templates/config.toml.tftpl", {
-    max_instances         = var.max_instances
-    runner_name           = "${var.name_prefix}-manager"
-    gitlab_url            = var.gitlab_url
-    capacity_per_instance = var.capacity_per_instance
-    idle_time             = var.idle_time
-    worker_asg_name       = local.worker_asg_name
-    worker_username       = local.worker_username
-    default_job_image     = "docker:24"
-    enable_s3_cache       = var.enable_s3_cache
-    cache_bucket          = local.cache_bucket
-    region                = data.aws_region.current.region
-    environment_json      = jsonencode(var.runner_environment)
-    docker_volumes_json   = jsonencode(var.runner_docker_volumes)
-    pre_build_script_json = jsonencode(var.runner_pre_build_script)
+    max_instances           = var.max_instances
+    runner_name             = "${var.name_prefix}-manager"
+    gitlab_url              = var.gitlab_url
+    capacity_per_instance   = var.capacity_per_instance
+    idle_time               = var.idle_time
+    worker_asg_name         = local.worker_asg_name
+    worker_username         = local.worker_username
+    fleeting_plugin_version = var.fleeting_plugin_version
+    default_job_image       = "docker:24"
+    enable_s3_cache         = var.enable_s3_cache
+    cache_bucket            = local.cache_bucket
+    region                  = data.aws_region.current.region
+    environment_json        = jsonencode(var.runner_environment)
+    docker_volumes_json     = jsonencode(var.runner_docker_volumes)
+    pre_build_script_json   = jsonencode(var.runner_pre_build_script)
   })
 
   manager_user_data = base64encode(templatefile("${path.module}/templates/manager-user-data.sh.tftpl", {

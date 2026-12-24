@@ -2,21 +2,48 @@
 # Manager bootstrap (Amazon Linux 2023: awscli + ssm-agent baked in).
 # Installs gitlab-runner + the fleeting AWS plugin, reads the runner
 # token from SSM, writes config.toml, and starts the service.
-set -euxo pipefail
+set -euo pipefail
 
-curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.rpm.sh" | bash
+# GitLab's packages and repository metadata are signed with these two keys.
+# Compared by fingerprint, so an extended expiry date still passes.
+import_key() {
+  local url="$1" fingerprint="$2" file="$3" found
+  curl -fsSL --retry 5 "$url" -o "$file"
+  found="$(gpg --show-keys --with-colons "$file" | awk -F: '$1 == "pub" { p = 1 } $1 == "fpr" && p { print $10; p = 0 }')"
+  if [ "$found" != "$fingerprint" ]; then
+    echo "unexpected signing key from $url: $found" >&2
+    exit 1
+  fi
+}
+install -d -m 0755 /etc/pki/rpm-gpg
+import_key https://packages.gitlab.com/gpgkey/gpg.key \
+  F6403F6544A38863DAA0B6E03F01618A51312F3F /etc/pki/rpm-gpg/gitlab-metadata.asc
+import_key https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg \
+  931DA69CFA3AFEBBC97DAA8C6C57C29C6BA75A4E /etc/pki/rpm-gpg/gitlab-runner.asc
+
+cat > /etc/yum.repos.d/gitlab-runner.repo <<'RUNNER_REPO'
+[gitlab-runner]
+name=gitlab-runner
+baseurl=https://packages.gitlab.com/runner/gitlab-runner/amazon/2023/$basearch
+gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/gitlab-metadata.asc
+       file:///etc/pki/rpm-gpg/gitlab-runner.asc
+enabled=1
+sslverify=1
+RUNNER_REPO
 dnf install -y "gitlab-runner-${runner_version}"
-
-TOKEN="$(aws ssm get-parameter --name '${ssm_token_param}' --with-decryption --region '${region}' --query Parameter.Value --output text)"
 
 install -d -m 0700 /etc/gitlab-runner
 cat > /etc/gitlab-runner/config.toml <<'RUNNER_CONFIG'
 ${config_toml}
 RUNNER_CONFIG
-# Substitute the token read from SSM (kept out of Terraform state/user-data).
+gitlab-runner fleeting install
+
+# Read here and written straight to the file, so it stays out of the user data
+# and the boot log. Don't add `set -x` to this script.
+TOKEN="$(aws ssm get-parameter --name '${ssm_token_param}' --with-decryption --region '${region}' --query Parameter.Value --output text)"
 sed -i "s|__RUNNER_TOKEN__|$${TOKEN}|" /etc/gitlab-runner/config.toml
 
-# Install the fleeting plugin(s) referenced in config (plugin = "aws:latest").
-gitlab-runner fleeting install
-systemctl enable --now gitlab-runner
+systemctl enable gitlab-runner
 systemctl restart gitlab-runner

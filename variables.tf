@@ -56,9 +56,27 @@ variable "runner_token_kms_key_arn" {
 }
 
 variable "runner_agent_version" {
-  description = "gitlab-runner version installed on the manager (workers run job containers, not the agent). Pin the latest stable; Renovate-tracked."
+  description = "gitlab-runner version installed on the manager (workers run job containers, not the agent). Upgrade it together with fleeting_plugin_version."
   type        = string
-  default     = "19.2.0"
+  # renovate: datasource=gitlab-tags depName=gitlab-org/gitlab-runner
+  default = "19.2.0"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.runner_agent_version))
+    error_message = "Name an exact version, such as 19.2.0."
+  }
+}
+
+variable "fleeting_plugin_version" {
+  description = "Version of the fleeting AWS plugin the manager installs at boot. The default is the pair of runner_agent_version's default."
+  type        = string
+  # renovate: datasource=gitlab-tags depName=gitlab-org/fleeting/plugins/aws
+  default = "1.3.0"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.fleeting_plugin_version))
+    error_message = "Name an exact version, such as 1.3.0."
+  }
 }
 
 # --- the always-on manager --------------------------------------------

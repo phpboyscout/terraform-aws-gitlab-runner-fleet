@@ -14,5 +14,29 @@
       "**/README.md"
     ],
     "executionMode": "branch"
-  }
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Track the runner and plugin versions the manager installs at boot.",
+      "managerFilePatterns": [
+        "/(^|/)variables\\.tf$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+default\\s*=\\s*\"(?<currentValue>[^\"]+)\""
+      ],
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Upgraded as a pair, after a person has checked that they work together.",
+      "matchDepNames": [
+        "gitlab-org/gitlab-runner",
+        "gitlab-org/fleeting/plugins/aws"
+      ],
+      "groupName": "gitlab-runner and its fleeting plugin",
+      "automerge": false
+    }
+  ]
 }
