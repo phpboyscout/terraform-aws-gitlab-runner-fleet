@@ -8,17 +8,19 @@ a skill ages better than restating it.
 
 ## What this is
 
-An OpenTofu module — 28 variables, 6 outputs, 20 resources — provisioning a GitLab
-Runner *fleeting* fleet on AWS: one always-on manager in an ASG of 1 (`main.tf:454`)
+An OpenTofu module provisioning a GitLab
+Runner *fleeting* fleet on AWS: one always-on manager in an ASG of 1
 running `gitlab-runner` plus `fleeting-plugin-aws`, and a spot worker ASG sitting at
-`desired_capacity = 0` until the manager sizes it up (`main.tf:367`). Around those: up
+`desired_capacity = 0` until the manager sizes it up. Around those: up
 to three security groups, two instance roles, an optional S3 distributed cache, an
 optional EFS shared cache, and a KMS grant letting Auto Scaling use the account's EBS
-CMK (`main.tf:312`). It creates no VPC, no backend and no provider block, and does not
+CMK (`aws_kms_grant.asg_ebs`). It creates no VPC, no backend and no provider block, and does not
 register the runner — the caller supplies `vpc_id`, `subnet_ids` and an SSM
 SecureString name holding a pre-registered group-runner token, which the manager reads
 at boot and substitutes into `config.toml`
-(`templates/manager-user-data.sh.tftpl:10,17`) so it never reaches state.
+(`templates/manager-user-data.sh.tftpl`). The module never puts the token in state, but
+the caller can: an `aws_ssm_parameter` with a plain `value` does, and `value_wo` doesn't.
+The manager reads the token only at boot, so a rotated one needs a new manager.
 
 Why this exists rather than `cattle-ops/gitlab-runner` is in the `phpboyscout/infra`
 wiki, specs 0014 and 0015; the `D<n>` markers through `variables.tf` and `main.tf` cite
@@ -26,9 +28,8 @@ wiki, specs 0014 and 0015; the `D<n>` markers through `variables.tf` and `main.t
 
 ## Blast radius
 
-`phpboyscout/infra` is the only project in the group calling this module
-(`src/main.gitlab-runner.tf:65`, pinned `version = "0.1.2"` from the GitLab module
-registry) — measured 2026-08-23 across all 125 non-archived group projects, searching
+`phpboyscout-private/infra` is the only project in the group calling this module
+(`src/main.gitlab-runner.tf`, an exact version from the GitLab module registry) — measured 2026-08-23 across all 125 non-archived group projects, searching
 for `terraform-aws-gitlab-runner-fleet` and `gitlab-runner-fleet/aws`.
 
 That one consumer is a large share of the estate's CI capacity. Sampling the last 100
@@ -36,7 +37,7 @@ finished jobs in each of the 20 most recently active group projects, 991 of 2000
 on the AWS fleet and 1009 on the homelab runner. Both are untagged group runners with
 `run_untagged = true`, so the fleet is overflow capacity rather than the only place
 jobs land: break it and pipelines queue rather than fail, break it badly and
-group-wide throughput roughly halves. infra passes 8 of the 28 variables, so every
+group-wide throughput roughly halves. infra passes only some of the variables, so every
 other default in `variables.tf` is live ops configuration — editing one is an
 infrastructure change wearing a module diff.
 
@@ -61,53 +62,47 @@ infrastructure change wearing a module diff.
 ## What people get wrong here
 
 **Almost any config change rolls the manager, and the diff does not say so.**
-`config.toml` is rendered into the manager's base64 user data (`main.tf:56-61`), so
+`config.toml` is rendered into the manager's base64 user data (`local.manager_user_data`), so
 touching `idle_time`, `capacity_per_instance`, `runner_environment`,
 `runner_docker_volumes`, `runner_pre_build_script`, either cache flag or
 `max_instances` rewrites the launch template — and the manager ASG's
-`instance_refresh` runs at `min_healthy_percentage = 0` (`main.tf:467-472`). The
+`instance_refresh` runs at `min_healthy_percentage = 0`. The
 fleet's control plane goes away and comes back; no plan says "CI stops dispatching".
 
 **The fleeting plugin owns worker capacity, not OpenTofu.** The worker ASG sets
-`desired_capacity = 0` with `ignore_changes` (`main.tf:371,404`) and
-`protect_from_scale_in = true` (`main.tf:376`). A plan showing zero against a live
+`desired_capacity = 0` with `ignore_changes` and
+`protect_from_scale_in = true`. A plan showing zero against a live
 fleet of four is correct; removing either is how the ASG starts terminating workers
 mid-job.
 
 **`spot_instance_pools` is silently dropped unless the strategy is `lowest-price`**
-(`main.tf:385`) — AWS rejects that pairing, so the module nulls it. Set alongside
+— AWS rejects that pairing, so the module nulls it. Set alongside
 `price-capacity-optimized` it gives no error and no effect.
 
-**`max_instances` is three ceilings at once**: ASG `max_size` (`main.tf:370`),
-`concurrent` and `limit` in the runner config (`templates/config.toml.tftpl:6`, `:18`),
-and the autoscaler's own `max_instances` (`:47`). It is the cost guardrail, capped at 50
-(`variables.tf:97-100`); with `worker_root_volume_size` defaulting to 200 GB
-(`variables.tf:80-84`) it moves concurrency and bill at once.
+**`max_instances` is three ceilings at once**: ASG `max_size`,
+`concurrent` and `limit` in the runner config (`templates/config.toml.tftpl`),
+and the autoscaler's own `max_instances`. It is the cost guardrail, capped at 50; with `worker_root_volume_size` defaulting to 200 GB it moves concurrency and bill at once.
 
 **The EFS mount is deliberately best-effort and fails quietly.**
-`templates/worker-user-data.sh.tftpl:22-34` runs it under `set +e` and ends `exit 0`,
+`templates/worker-user-data.sh.tftpl` runs it under `set +e` and ends `exit 0`,
 so a broken mount gives slow jobs, not a failed worker. It carries only the scanner
-cache. `/opt/rust-cache` is worker-local disk, created before the mount
-(`templates/worker-user-data.sh.tftpl:13-19`), because cargo skips its file locks on
+cache. `/opt/rust-cache` is worker-local disk, created before the mount, because cargo skips its file locks on
 NFS (infra spec 0027, issue #2). Read that spec before moving anything onto the
 shared cache.
 
-**Two things float that look pinned**: the worker AMI (`most_recent = true`,
-`main.tf:11-23`) and the fleeting plugin (`aws:latest`, installed at boot —
-`templates/config.toml.tftpl:42`, `templates/manager-user-data.sh.tftpl:20`).
+**Three things float that look pinned**: the worker AMI (`data.aws_ami.worker`),
+the manager AMI (`data.aws_ami.manager`), and the fleeting plugin (`aws:latest`, installed at boot).
 
 ## Working here
 
 `tofu fmt -check -recursive`, `tofu init -backend=false && tofu validate` (root and
-`examples/minimal`) and `tflint --recursive` all pass on `main` as of 2026-08-23 and
-none need AWS credentials. There is no justfile and no test suite, and no `tofu plan`
-is possible here — no credentials, no state — so validation is the ceiling of what is
-provable locally; the proof is an apply from `phpboyscout/infra`.
+`examples/minimal`), `tofu test` and `tflint --recursive` need no AWS credentials. The
+tests in `tests/` mock the provider, so they prove what the module asks for and not that
+AWS accepts it; the proof of that is an apply from `phpboyscout-private/infra`.
 
 Two CI checks `pre-commit run --all-files` will not catch: `checkov` runs in the
 `tofu-security` component with no pre-commit hook, so a new resource may need a
-`checkov:skip=` line carrying a rationale (existing ones at `main.tf:73-77`, `111`, `189`,
-`231-232`); and `tofu-lint` includes a `terraform-docs-drift` job, so adding or
+`checkov:skip=` line carrying a rationale; and `tofu-lint` includes a `terraform-docs-drift` job, so adding or
 re-describing a variable means regenerating the `BEGIN_TF_DOCS` block in `README.md` and
 `examples/minimal/README.md`. Docs-only merge requests skip the tofu jobs, which gate on
 changed `.tf` paths; security jobs always run. `.github/` holds one file, `README.md`, and

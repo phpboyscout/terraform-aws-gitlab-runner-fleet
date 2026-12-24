@@ -25,7 +25,7 @@ changelog and release notes unless you request otherwise.
 **In scope**
 
 - The OpenTofu / Terraform module code in this repository.
-- The CI/CD configuration (GitHub Actions workflows).
+- The CI/CD configuration (GitLab CI).
 - Default AWS resource configurations the module produces (IAM trust policies,
   S3 bucket policies, KMS key policies).
 
@@ -33,7 +33,6 @@ changelog and release notes unless you request otherwise.
 
 - Vulnerabilities in upstream providers (`hashicorp/aws`) — report to the
   provider's maintainers.
-- Vulnerabilities in upstream modules we depend on (`terraform-aws-modules/*`) —
-  report to those projects.
+- Vulnerabilities in GitLab Runner or its AWS fleeting plugin — report to GitLab.
 - Misconfiguration in *callers* of this module (we provide secure defaults;
   callers can override them).

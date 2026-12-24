@@ -17,7 +17,7 @@ named here rather than linked.
 ```hcl
 module "runner_fleet" {
   source  = "gitlab.com/phpboyscout/gitlab-runner-fleet/aws"
-  version = "~> 0.2.0" # pre-1.0, a minor release may break: take patches only
+  version = "~> 0.3.0" # pre-1.0, a minor release may break: take patches only
 
   name_prefix                     = "pbs-ops-runner"
   vpc_id                          = var.vpc_id

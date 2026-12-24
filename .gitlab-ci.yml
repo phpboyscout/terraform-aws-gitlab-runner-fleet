@@ -49,3 +49,17 @@ include:
   - component: gitlab.com/phpboyscout/cicd/zensical-pages@main
     inputs:
       stage: pages
+
+tofu-test:
+  stage: test
+  image: registry.gitlab.com/phpboyscout/images/tofu-tools:v0.1.12
+  interruptible: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "schedule"'
+      when: never
+    - if: '$CI_COMMIT_TAG'
+      when: never
+    - changes: ["**/*.tf", "**/*.hcl", "**/*.tftpl", ".gitlab-ci.yml"]
+  script:
+    - tofu init -backend=false -input=false -no-color
+    - tofu test -no-color

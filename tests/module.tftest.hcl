@@ -1,0 +1,107 @@
+mock_provider "aws" {
+  mock_resource "aws_iam_role" {
+    defaults = { arn = "arn:aws:iam::111122223333:role/mock" }
+  }
+  mock_resource "aws_iam_instance_profile" {
+    defaults = { arn = "arn:aws:iam::111122223333:instance-profile/mock" }
+  }
+  mock_resource "aws_launch_template" {
+    defaults = { id = "lt-00000000000000001", latest_version = 1 }
+  }
+  mock_data "aws_iam_policy_document" {
+    defaults = { json = "{\"Version\":\"2012-10-17\",\"Statement\":[]}" }
+  }
+  mock_data "aws_caller_identity" {
+    defaults = { account_id = "111122223333" }
+  }
+  mock_data "aws_region" {
+    defaults = { region = "eu-west-2" }
+  }
+  mock_data "aws_partition" {
+    defaults = { partition = "aws" }
+  }
+}
+
+variables {
+  name_prefix                     = "test-runner"
+  vpc_id                          = "vpc-00000000000000000"
+  subnet_ids                      = ["subnet-00000000000000001", "subnet-00000000000000002"]
+  runner_token_ssm_parameter_name = "/test/runner-token"
+  max_instances                   = 7
+}
+
+run "instances_require_imdsv2" {
+  assert {
+    condition = alltrue([
+      for template in [aws_launch_template.manager, aws_launch_template.worker] :
+      template.metadata_options[0].http_tokens == "required" && template.metadata_options[0].http_put_response_hop_limit == 1
+    ])
+    error_message = "Both launch templates must require IMDSv2 with a hop limit of 1."
+  }
+}
+
+run "network_access_is_minimal" {
+  assert {
+    condition     = length(aws_security_group.manager.ingress) == 0
+    error_message = "Nothing may connect to the manager."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in aws_security_group.worker.ingress :
+      rule.from_port == 22 && rule.to_port == 22 && length(concat(coalesce(rule.cidr_blocks, []), coalesce(rule.ipv6_cidr_blocks, []), coalesce(rule.prefix_list_ids, []))) == 0 && rule.security_groups == toset([aws_security_group.manager.id])
+    ]) && length(aws_security_group.worker.ingress) == 1
+    error_message = "Workers must accept SSH from the manager and nothing else."
+  }
+
+  assert {
+    condition = alltrue([
+      for rule in aws_security_group.efs[0].ingress :
+      rule.from_port == 2049 && rule.to_port == 2049 && length(concat(coalesce(rule.cidr_blocks, []), coalesce(rule.ipv6_cidr_blocks, []), coalesce(rule.prefix_list_ids, []))) == 0 && rule.security_groups == toset([aws_security_group.worker.id])
+    ]) && length(aws_security_group.efs[0].ingress) == 1
+    error_message = "The cache file system must accept NFS from workers and nothing else."
+  }
+}
+
+run "max_instances_caps_every_layer" {
+  assert {
+    condition     = aws_autoscaling_group.worker.max_size == 7
+    error_message = "max_instances must cap the worker group."
+  }
+
+  assert {
+    condition = alltrue([
+      for setting in ["concurrent", "  limit", "    max_instances"] :
+      can(regex("(?m)^${setting} = 7$", local.config_toml))
+    ])
+    error_message = "max_instances must cap concurrent, limit and the autoscaler in config.toml."
+  }
+}
+
+run "config_names_the_fleet" {
+  assert {
+    condition     = strcontains(local.config_toml, "name = \"${aws_autoscaling_group.worker.name}\"")
+    error_message = "The autoscaler must manage the worker group."
+  }
+
+  assert {
+    condition     = strcontains(local.config_toml, "BucketName = \"${aws_s3_bucket.cache[0].bucket}\"")
+    error_message = "The runner must use the cache bucket the module creates."
+  }
+
+  assert {
+    condition     = strcontains(local.config_toml, "token = \"__RUNNER_TOKEN__\"")
+    error_message = "The rendered config must carry the placeholder, never a token."
+  }
+}
+
+run "without_an_s3_cache" {
+  variables {
+    enable_s3_cache = false
+  }
+
+  assert {
+    condition     = !strcontains(local.config_toml, "[runners.cache]") && length(aws_s3_bucket.cache) == 0
+    error_message = "Turning the S3 cache off must remove both the bucket and its config."
+  }
+}
