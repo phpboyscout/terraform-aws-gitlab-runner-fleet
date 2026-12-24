@@ -27,7 +27,7 @@ variable "vpc_id" {
 }
 
 variable "subnet_ids" {
-  description = "Subnet IDs for the manager and the worker ASG (public subnets in the ops design — no NAT). Spread across AZs for spot resilience."
+  description = "Subnet IDs for the manager and the workers, at most one per availability zone while the EFS cache is on. They need a route to the internet: public subnets that assign an address automatically, or private ones behind a NAT gateway."
   type        = list(string)
 
   validation {
@@ -45,7 +45,7 @@ variable "gitlab_url" {
 }
 
 variable "runner_token_ssm_parameter_name" {
-  description = "Name of the SSM SecureString parameter holding the pre-registered group-runner authentication token (glrt-…). The manager reads it at boot; never passed as a literal (D9 of the ops spec)."
+  description = "Name, starting with a slash, of the SSM SecureString parameter holding the pre-registered group-runner authentication token (glrt-…). The manager reads it at boot; never passed as a literal (D9 of the ops spec)."
   type        = string
 }
 
@@ -120,7 +120,7 @@ variable "worker_volume_type" {
 }
 
 variable "max_instances" {
-  description = "HARD CEILING on spot worker instances (ASG max_size AND the fleeting autoscaler max_instances). With capacity_per_instance = 1 this caps concurrent jobs AND running instances — the primary cost guardrail."
+  description = "HARD CEILING on spot worker instances (ASG max_size AND the fleeting autoscaler max_instances). Also the most jobs the fleet runs at once, whatever capacity_per_instance is. The primary cost guardrail."
   type        = number
   default     = 4
 
@@ -142,7 +142,7 @@ variable "worker_max_jobs" {
 }
 
 variable "capacity_per_instance" {
-  description = "Jobs a single worker runs concurrently. 1 keeps the max_instances ceiling equal to the concurrent-job ceiling."
+  description = "Jobs a worker runs at once. Raising it puts the same jobs on fewer workers: max_instances still caps the number of jobs."
   type        = number
   default     = 1
 }

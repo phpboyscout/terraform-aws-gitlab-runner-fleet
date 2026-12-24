@@ -17,19 +17,19 @@ named here rather than linked.
 ```hcl
 module "runner_fleet" {
   source  = "gitlab.com/phpboyscout/gitlab-runner-fleet/aws"
-  version = "~> 0.3.0" # pre-1.0, a minor release may break: take patches only
+  version = "~> 0.4.0" # pre-1.0, a minor release may break: take patches only
 
-  name_prefix                     = "pbs-ops-runner"
+  name_prefix                     = "ci-runner"
   vpc_id                          = var.vpc_id
   subnet_ids                      = var.subnet_ids
   runner_token_ssm_parameter_name = aws_ssm_parameter.runner_token.name
-  ebs_kms_key_arn                 = data.aws_kms_key.ebs_default.arn
 
-  max_instances = 4 # hard spot-instance ceiling (cost guardrail)
-
-  tags = { Project = "phpboyscout", Environment = "ops" }
+  max_instances = 4 # the most workers, and the most jobs, at once
 }
 ```
+
+[The docs](https://aws-gitlab-runner-fleet.iac.phpboyscout.uk/) list what you need
+first, and have a complete example to copy.
 
 ## Jobs share a worker
 
@@ -107,7 +107,7 @@ and later treat `required_version` as a statement, not a gate
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_alarm_actions"></a> [alarm\_actions](#input\_alarm\_actions) | ARNs told when the manager is missing for 30 minutes, or when the fleet hasn't scaled to zero for worker\_alarm\_hours, such as an SNS topic. Empty creates no alarms. | `list(string)` | `[]` | no |
 | <a name="input_cache_s3_bucket"></a> [cache\_s3\_bucket](#input\_cache\_s3\_bucket) | Optional existing S3 bucket for the distributed GitLab cache (cache: keys, e.g. tofu-plugin-cache). When null and enable\_s3\_cache is true the module creates one. | `string` | `null` | no |
-| <a name="input_capacity_per_instance"></a> [capacity\_per\_instance](#input\_capacity\_per\_instance) | Jobs a single worker runs concurrently. 1 keeps the max\_instances ceiling equal to the concurrent-job ceiling. | `number` | `1` | no |
+| <a name="input_capacity_per_instance"></a> [capacity\_per\_instance](#input\_capacity\_per\_instance) | Jobs a worker runs at once. Raising it puts the same jobs on fewer workers: max\_instances still caps the number of jobs. | `number` | `1` | no |
 | <a name="input_ebs_kms_key_arn"></a> [ebs\_kms\_key\_arn](#input\_ebs\_kms\_key\_arn) | ARN of the CMK encrypting worker/manager EBS volumes (the account's EBS default key). The module grants the Auto Scaling service-linked role use of it — required when the account enforces CMK EBS encryption, or ASG instances die with Client.InvalidKMSKey.InvalidState (D13). Null skips the grant (AWS-managed key in use). | `string` | `null` | no |
 | <a name="input_enable_efs_cache"></a> [enable\_efs\_cache](#input\_enable\_efs\_cache) | Provision a shared EFS filesystem and mount it on every worker at /opt/ci-cache for the scanner vuln DBs. The Rust caches are deliberately NOT on EFS: cargo skips file locks on NFS, so /opt/rust-cache is worker-local disk (infra spec 0027). | `bool` | `true` | no |
 | <a name="input_enable_s3_cache"></a> [enable\_s3\_cache](#input\_enable\_s3\_cache) | Configure the runner's [runners.cache] for S3 so GitLab cache: keys survive across ephemeral workers. | `bool` | `true` | no |
@@ -119,17 +119,17 @@ and later treat `required_version` as a statement, not a gate
 | <a name="input_manager_instance_type"></a> [manager\_instance\_type](#input\_manager\_instance\_type) | Manager EC2 type. It only runs gitlab-runner + the fleeting plugin (never job containers), so the smallest sane instance is right. | `string` | `"t3.micro"` | no |
 | <a name="input_manager_root_volume_size"></a> [manager\_root\_volume\_size](#input\_manager\_root\_volume\_size) | Manager root volume size (GB). It stores no build artifacts. | `number` | `8` | no |
 | <a name="input_manager_ssm_access"></a> [manager\_ssm\_access](#input\_manager\_ssm\_access) | Let operators reach the manager through SSM (Session Manager, patching). It covers what AmazonSSMManagedInstanceCore does, except reading parameters. | `bool` | `true` | no |
-| <a name="input_max_instances"></a> [max\_instances](#input\_max\_instances) | HARD CEILING on spot worker instances (ASG max\_size AND the fleeting autoscaler max\_instances). With capacity\_per\_instance = 1 this caps concurrent jobs AND running instances — the primary cost guardrail. | `number` | `4` | no |
+| <a name="input_max_instances"></a> [max\_instances](#input\_max\_instances) | HARD CEILING on spot worker instances (ASG max\_size AND the fleeting autoscaler max\_instances). Also the most jobs the fleet runs at once, whatever capacity\_per\_instance is. The primary cost guardrail. | `number` | `4` | no |
 | <a name="input_name_prefix"></a> [name\_prefix](#input\_name\_prefix) | Prefix for all resource names, e.g. "pbs-ops-runner". Kept short — it seeds ASG, launch-template, IAM, EFS and SG names. | `string` | n/a | yes |
 | <a name="input_runner_agent_version"></a> [runner\_agent\_version](#input\_runner\_agent\_version) | gitlab-runner version installed on the manager (workers run job containers, not the agent). Upgrade it together with fleeting\_plugin\_version. | `string` | `"19.2.0"` | no |
 | <a name="input_runner_docker_volumes"></a> [runner\_docker\_volumes](#input\_runner\_docker\_volumes) | Docker volume mounts applied to every job container (mirrors runner1's [runners.docker] volumes). Defaults expose the local /cache, the EFS-backed scanner cache, and the worker-local /opt/rust-cache whole, so CARGO\_HOME and each project's RUST\_CACHE\_DIR outlive the job. Paths must exist on the worker (the module's user-data creates/mounts them). | `list(string)` | <pre>[<br/>  "/cache",<br/>  "/opt/ci-cache:/opt/ci-cache:rw",<br/>  "/opt/rust-cache:/opt/rust-cache"<br/>]</pre> | no |
 | <a name="input_runner_environment"></a> [runner\_environment](#input\_runner\_environment) | Runner-level environment applied to every job. CARGO\_HOME points at the worker-local Rust cache, where cargo locks it (infra spec 0027); RUSTUP\_HOME deliberately does NOT — a shared rustup home is corrupted by concurrent installs, and the Rust image bakes the toolchain its consumers pin. See phpboyscout/infra#6. | `list(string)` | <pre>[<br/>  "CARGO_HOME=/opt/rust-cache/shared/cargo-home",<br/>  "CARGO_NET_GIT_FETCH_WITH_CLI=true"<br/>]</pre> | no |
 | <a name="input_runner_pre_build_script"></a> [runner\_pre\_build\_script](#input\_runner\_pre\_build\_script) | Runner pre\_build\_script. Kept configurable because it needs CI-var expansion the static environment can't do. Exports RUST\_CACHE\_DIR, the project's Rust cache root on local worker disk, NOT the EFS mount, to avoid network-FS latency on cargo's small-file I/O (D8). The cicd Rust components key their target directory beneath it by compiler and libc. CARGO\_TARGET\_DIR is deliberately not set: it overrode the job's own, and a job that ignores RUST\_CACHE\_DIR builds in its checkout, slower but never wrong. Must match runner1's config.toml. See phpboyscout/infra#25. | `string` | `"export RUST_CACHE_DIR=\"/opt/rust-cache/${CI_PROJECT_PATH_SLUG}\""` | no |
 | <a name="input_runner_token_kms_key_arn"></a> [runner\_token\_kms\_key\_arn](#input\_runner\_token\_kms\_key\_arn) | ARN of the KMS key that encrypts the token parameter, when it isn't the AWS-managed aws/ssm key. The manager gets kms:Decrypt on it; without this, a parameter under your own key leaves the manager unable to start. | `string` | `null` | no |
-| <a name="input_runner_token_ssm_parameter_name"></a> [runner\_token\_ssm\_parameter\_name](#input\_runner\_token\_ssm\_parameter\_name) | Name of the SSM SecureString parameter holding the pre-registered group-runner authentication token (glrt-…). The manager reads it at boot; never passed as a literal (D9 of the ops spec). | `string` | n/a | yes |
+| <a name="input_runner_token_ssm_parameter_name"></a> [runner\_token\_ssm\_parameter\_name](#input\_runner\_token\_ssm\_parameter\_name) | Name, starting with a slash, of the SSM SecureString parameter holding the pre-registered group-runner authentication token (glrt-…). The manager reads it at boot; never passed as a literal (D9 of the ops spec). | `string` | n/a | yes |
 | <a name="input_spot_allocation_strategy"></a> [spot\_allocation\_strategy](#input\_spot\_allocation\_strategy) | How the ASG allocates spot capacity. price-capacity-optimized balances price with the deepest, least-interruption-prone pools; capacity-optimized minimises interruptions; lowest-price chases cost (most interruptions). spot\_instance\_pools is emitted ONLY for lowest-price. | `string` | `"price-capacity-optimized"` | no |
 | <a name="input_spot_instance_pools"></a> [spot\_instance\_pools](#input\_spot\_instance\_pools) | Number of spot pools per AZ — ONLY valid with lowest-price allocation (AWS rejects it otherwise). Ignored for the capacity-optimized strategies. | `number` | `null` | no |
-| <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | Subnet IDs for the manager and the worker ASG (public subnets in the ops design — no NAT). Spread across AZs for spot resilience. | `list(string)` | n/a | yes |
+| <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | Subnet IDs for the manager and the workers, at most one per availability zone while the EFS cache is on. They need a route to the internet: public subnets that assign an address automatically, or private ones behind a NAT gateway. | `list(string)` | n/a | yes |
 | <a name="input_tags"></a> [tags](#input\_tags) | Tags applied to every taggable resource the module creates. | `map(string)` | `{}` | no |
 | <a name="input_vpc_id"></a> [vpc\_id](#input\_vpc\_id) | VPC the manager and workers run in. | `string` | n/a | yes |
 | <a name="input_worker_alarm_hours"></a> [worker\_alarm\_hours](#input\_worker\_alarm\_hours) | Hours without scaling to zero before the worker alarm fires. Raise it if the fleet is normally busy for longer. | `number` | `6` | no |
