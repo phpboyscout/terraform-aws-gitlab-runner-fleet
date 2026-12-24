@@ -130,3 +130,46 @@ run "aws_launches_no_workers_of_its_own" {
     error_message = "Rebalancing between zones must stay off."
   }
 }
+
+run "the_manager_role_is_limited_to_the_fleet" {
+  assert {
+    condition = alltrue([
+      for statement in concat(data.aws_iam_policy_document.manager.statement, data.aws_iam_policy_document.manager_ssm.statement) :
+      !contains(statement.resources, "*") if anytrue([
+        for action in statement.actions :
+        startswith(action, "ssm:GetParameter") || startswith(action, "kms:") || startswith(action, "ec2-instance-connect:") || startswith(action, "autoscaling:Set") || startswith(action, "autoscaling:Terminate")
+      ])
+    ])
+    error_message = "Scaling, connecting, and reading parameters must name their resources."
+  }
+
+  assert {
+    condition = alltrue([
+      for statement in data.aws_iam_policy_document.manager.statement :
+      { for condition in statement.condition : condition.variable => tolist(condition.values)[0] } == {
+        "aws:ResourceTag/aws:autoscaling:groupName" = "test-runner-asg"
+        "ec2:osuser"                                = "ubuntu"
+      } if contains(statement.actions, "ec2-instance-connect:SendSSHPublicKey")
+    ])
+    error_message = "The manager must connect only to its own workers, as the worker user."
+  }
+
+  assert {
+    condition     = !anytrue([for statement in data.aws_iam_policy_document.manager.statement : contains(statement.actions, "kms:Decrypt")])
+    error_message = "The AWS-managed key needs no decrypt grant."
+  }
+}
+
+run "a_customer_key_for_the_token_is_granted" {
+  variables {
+    runner_token_kms_key_arn = "arn:aws:kms:eu-west-2:111122223333:key/00000000-0000-0000-0000-000000000000"
+  }
+
+  assert {
+    condition = anytrue([
+      for statement in data.aws_iam_policy_document.manager.statement :
+      contains(statement.actions, "kms:Decrypt") && contains(statement.resources, var.runner_token_kms_key_arn)
+    ])
+    error_message = "A caller's own key must be granted by its ARN."
+  }
+}

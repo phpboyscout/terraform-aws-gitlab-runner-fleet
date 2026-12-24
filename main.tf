@@ -37,6 +37,7 @@ data "aws_ami" "manager" {
 
 locals {
   worker_asg_name = "${var.name_prefix}-asg"
+  worker_username = "ubuntu"
   cache_bucket    = var.enable_s3_cache ? (var.cache_s3_bucket != null ? var.cache_s3_bucket : aws_s3_bucket.cache[0].bucket) : ""
 
   config_toml = templatefile("${path.module}/templates/config.toml.tftpl", {
@@ -46,6 +47,7 @@ locals {
     capacity_per_instance = var.capacity_per_instance
     idle_time             = var.idle_time
     worker_asg_name       = local.worker_asg_name
+    worker_username       = local.worker_username
     default_job_image     = "docker:24"
     enable_s3_cache       = var.enable_s3_cache
     cache_bucket          = local.cache_bucket
@@ -233,32 +235,56 @@ resource "aws_iam_role" "manager" {
 }
 
 data "aws_iam_policy_document" "manager" {
-  # checkov:skip=CKV_AWS_356:The fleeting plugin needs account-wide autoscaling + ec2:DescribeInstances + ec2-instance-connect across dynamically-created spot instances it does not know in advance; these read/connect actions cannot be resource-scoped.
-  # checkov:skip=CKV_AWS_111:Same — the fleeting Describe/Connect actions are not write-with-constraints; the write actions (SetDesiredCapacity/Terminate) target the fleet ASG operationally.
-  # Fleeting: manage the worker ASG + connect to instances.
+  # checkov:skip=CKV_AWS_356:Only the Describe actions use "*", and AWS can't scope those to a resource.
   statement {
-    sid = "Fleeting"
+    sid = "FleetingRead"
     actions = [
       "autoscaling:DescribeAutoScalingGroups",
       "autoscaling:DescribeScalingActivities",
-      "autoscaling:SetDesiredCapacity",
-      "autoscaling:TerminateInstanceInAutoScalingGroup",
       "ec2:DescribeInstances",
-      "ec2-instance-connect:SendSSHPublicKey",
     ]
     resources = ["*"]
   }
 
-  # Read the runner token from SSM (+ decrypt the SecureString).
   statement {
-    sid       = "SsmToken"
+    sid = "FleetingScale"
+    actions = [
+      "autoscaling:SetDesiredCapacity",
+      "autoscaling:TerminateInstanceInAutoScalingGroup",
+    ]
+    resources = [aws_autoscaling_group.worker.arn]
+  }
+
+  statement {
+    sid       = "FleetingConnect"
+    actions   = ["ec2-instance-connect:SendSSHPublicKey"]
+    resources = ["arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:instance/*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:ResourceTag/aws:autoscaling:groupName"
+      values   = [local.worker_asg_name]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "ec2:osuser"
+      values   = [local.worker_username]
+    }
+  }
+
+  statement {
+    sid       = "RunnerToken"
     actions   = ["ssm:GetParameter"]
     resources = ["arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:parameter${var.runner_token_ssm_parameter_name}"]
   }
-  statement {
-    sid       = "SsmKmsDecrypt"
-    actions   = ["kms:Decrypt"]
-    resources = ["arn:${data.aws_partition.current.partition}:kms:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:alias/aws/ssm"]
+
+  dynamic "statement" {
+    for_each = var.runner_token_kms_key_arn == null ? [] : [var.runner_token_kms_key_arn]
+    content {
+      sid       = "RunnerTokenKey"
+      actions   = ["kms:Decrypt"]
+      resources = [statement.value]
+    }
   }
 }
 
@@ -284,11 +310,46 @@ resource "aws_iam_role_policy" "manager_cache" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "manager_ssm" {
+data "aws_iam_policy_document" "manager_ssm" {
+  # checkov:skip=CKV_AWS_356:The SSM agent's own calls; AWS's managed policy grants these on "*" too.
+  # checkov:skip=CKV_AWS_111:Same.
+  # AmazonSSMManagedInstanceCore without its ssm:GetParameter and ssm:GetParameters.
+  statement {
+    actions = [
+      "ec2messages:AcknowledgeMessage",
+      "ec2messages:DeleteMessage",
+      "ec2messages:FailMessage",
+      "ec2messages:GetEndpoint",
+      "ec2messages:GetMessages",
+      "ec2messages:SendReply",
+      "ssm:DescribeAssociation",
+      "ssm:DescribeDocument",
+      "ssm:GetDeployablePatchSnapshotForInstance",
+      "ssm:GetDocument",
+      "ssm:GetManifest",
+      "ssm:ListAssociations",
+      "ssm:ListInstanceAssociations",
+      "ssm:PutComplianceItems",
+      "ssm:PutConfigurePackageResult",
+      "ssm:PutInventory",
+      "ssm:UpdateAssociationStatus",
+      "ssm:UpdateInstanceAssociationStatus",
+      "ssm:UpdateInstanceInformation",
+      "ssmmessages:CreateControlChannel",
+      "ssmmessages:CreateDataChannel",
+      "ssmmessages:OpenControlChannel",
+      "ssmmessages:OpenDataChannel",
+    ]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_role_policy" "manager_ssm" {
   count = var.manager_ssm_access ? 1 : 0
 
-  role       = aws_iam_role.manager.name
-  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+  name   = "session-manager"
+  role   = aws_iam_role.manager.id
+  policy = data.aws_iam_policy_document.manager_ssm.json
 }
 
 resource "aws_iam_instance_profile" "manager" {

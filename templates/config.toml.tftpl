@@ -51,7 +51,7 @@ connection_max_age = "15m"
       name = "${worker_asg_name}"
 
     [runners.autoscaler.connector_config]
-      username          = "ubuntu"
+      username          = "${worker_username}"
       use_external_addr = false
 
     [[runners.autoscaler.policy]]

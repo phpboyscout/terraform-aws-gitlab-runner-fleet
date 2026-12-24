@@ -49,6 +49,12 @@ variable "runner_token_ssm_parameter_name" {
   type        = string
 }
 
+variable "runner_token_kms_key_arn" {
+  description = "ARN of the KMS key that encrypts the token parameter, when it isn't the AWS-managed aws/ssm key. The manager gets kms:Decrypt on it; without this, a parameter under your own key leaves the manager unable to start."
+  type        = string
+  default     = null
+}
+
 variable "runner_agent_version" {
   description = "gitlab-runner version installed on the manager (workers run job containers, not the agent). Pin the latest stable; Renovate-tracked."
   type        = string
@@ -238,7 +244,7 @@ variable "iam_permissions_boundary" {
 }
 
 variable "manager_ssm_access" {
-  description = "Attach AmazonSSMManagedInstanceCore to the manager for operator access (patching/debug)."
+  description = "Let operators reach the manager through SSM (Session Manager, patching). It covers what AmazonSSMManagedInstanceCore does, except reading parameters."
   type        = bool
   default     = true
 }
