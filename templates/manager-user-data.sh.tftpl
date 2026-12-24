@@ -50,7 +50,8 @@ systemctl restart gitlab-runner
 
 # The group keeps this instance only once the runner has reached GitLab.
 # If it never does, the launch hook times out and the group replaces it.
-until systemctl is-active --quiet gitlab-runner && gitlab-runner verify; do
+# `verify` exits 0 when it can't reach GitLab, so look for its success line.
+until systemctl is-active --quiet gitlab-runner && gitlab-runner verify 2>&1 | tee >(cat >&2) | grep -E 'is (valid|alive)' >/dev/null; do
   sleep 15
 done
 IMDS_TOKEN="$(curl -fsS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' http://169.254.169.254/latest/api/token)"

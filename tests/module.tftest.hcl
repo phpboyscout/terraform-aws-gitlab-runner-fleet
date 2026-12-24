@@ -201,6 +201,11 @@ run "a_manager_that_never_starts_is_not_kept" {
   }
 
   assert {
+    condition     = can(regex("(?m)^until .*gitlab-runner verify 2>&1 \\| .*grep -E 'is \\(valid\\|alive\\)'", base64decode(local.manager_user_data)))
+    error_message = "The boot script must wait for GitLab to accept the token: `verify` exits 0 when it can't reach GitLab."
+  }
+
+  assert {
     condition     = length(aws_cloudwatch_metric_alarm.manager_missing) == 0 && length(aws_cloudwatch_metric_alarm.workers_never_idle) == 0
     error_message = "No alarms without somewhere to send them."
   }
