@@ -52,7 +52,7 @@ include:
 
 tofu-test:
   stage: test
-  image: registry.gitlab.com/phpboyscout/images/tofu-tools:v0.1.12
+  image: registry.gitlab.com/phpboyscout/images/tofu-tools:v0.1.13
   interruptible: true
   rules:
     - if: '$CI_PIPELINE_SOURCE == "schedule"'
