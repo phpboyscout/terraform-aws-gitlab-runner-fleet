@@ -59,7 +59,7 @@ variable "runner_agent_version" {
   description = "gitlab-runner version installed on the manager (workers run job containers, not the agent). Upgrade it together with fleeting_plugin_version."
   type        = string
   # renovate: datasource=gitlab-tags depName=gitlab-org/gitlab-runner
-  default = "19.2.0"
+  default = "19.7.0"
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.runner_agent_version))
@@ -71,7 +71,7 @@ variable "fleeting_plugin_version" {
   description = "Version of the fleeting AWS plugin the manager installs at boot. The default is the pair of runner_agent_version's default."
   type        = string
   # renovate: datasource=gitlab-tags depName=gitlab-org/fleeting/plugins/aws
-  default = "1.3.0"
+  default = "1.4.0"
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+$", var.fleeting_plugin_version))
