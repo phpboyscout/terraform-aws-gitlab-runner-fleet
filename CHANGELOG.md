@@ -1,5 +1,40 @@
 # Changelog
 
+## [v0.4.0](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/releases/v0.4.0)
+
+[Compare to previous version](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/compare/v0.3.2...v0.4.0)
+
+### Notes
+
+- Jobs that share a worker can reach each other's secrets, and a worker still runs up to 100 by default. Set worker_max_jobs and capacity_per_instance to 1 to give every job its own worker.
+
+- Set alarm_actions to be told when the manager is missing for 30 minutes, or when the fleet hasn't scaled to zero for worker_alarm_hours.
+
+- AWS adds the start-up check only when it creates the manager's group, so a fleet that is already running gets it once the group is recreated.
+
+- The manager is replaced when you apply this. Rotate the runner token when you next restart the fleet.
+
+- Upgrade fleeting_plugin_version together with runner_agent_version. Its default is 1.3.0. Both now need an exact version.
+
+- Set runner_token_kms_key_arn if your token parameter uses your own KMS key. manager_ssm_access now attaches an inline policy instead of AmazonSSMManagedInstanceCore, without its parameter reads.
+
+- Set manager_ami_id to choose when the manager's Amazon Linux image changes. Left unset, it still takes the newest at each apply.
+
+- Apply this version before you rely on it: a destroy reads the setting from state.
+
+### Features
+
+- **worker**: let the caller limit how many jobs share a worker ([6b96bb9](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/6b96bb9d2a9aaed401b3795c9b05ce7233d856cc))
+- **manager**: keep a manager only once its runner works ([7f3f9da](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/7f3f9da9fcec88824a5c92f29e0783d4fa9f2bc3))
+- **manager**: let the caller pin the manager image ([ddd6b03](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/ddd6b035c617310e7fa93a820d74fe3cd6709478))
+
+### Bug Fixes
+
+- **manager**: don't keep a manager that can't reach GitLab ([4bafc07](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/4bafc0703484de3bf333c48b3c1cf1ec240e8cd1))
+- **manager**: install exact versions at boot ([a5ac43e](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/a5ac43eeb7875669a9e657eb637a48d23eb59b06))
+- **manager**: name the fleet's own resources in the manager role ([2b9be0f](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/2b9be0fbb5342031fd41b352fe41537030e583f2))
+- **cache**: let a destroy remove a cache bucket that holds objects ([0c587a6](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/0c587a60322429ca53d7c91d0dbff2b1bb97e4f0))
+
 ## [v0.3.2](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/releases/v0.3.2)
 
 [Compare to previous version](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/compare/v0.3.1...v0.3.2)
