@@ -200,9 +200,19 @@ run "a_manager_that_never_starts_is_not_kept" {
     error_message = "A launch hook the boot script completes must hold back a manager that hasn't started."
   }
 
+  # `verify` exits 0 when it can't reach GitLab, and a certificate error says "is valid for".
+  # The last line is the runner's own (19.7.0), for a certificate that names another host.
   assert {
-    condition     = can(regex("(?m)^until .*gitlab-runner verify 2>&1 \\| .*grep -E 'is \\(valid\\|alive\\)'", base64decode(local.manager_user_data)))
-    error_message = "The boot script must wait for GitLab to accept the token: `verify` exits 0 when it can't reach GitLab."
+    condition = [
+      for line in [
+        "Verifying runner... is valid                        correlation_id=1 runner=a",
+        "Verifying runner... is alive                        correlation_id=1 runner=a",
+        "Verifying runner... is not valid                    correlation_id=1 runner=a",
+        "ERROR: Verifying runner... failed                   correlation_id=1 runner=a",
+        "ERROR: Verifying runner... failed                   correlation_id=e40dc0e745054e6290b2540d91333a1f runner=aaaaaaaaa runner_name=t status=execute JSON request: execute request: couldn't execute POST against https://localhost:18503/api/v4/runners/verify: Post \"https://localhost:18503/api/v4/runners/verify\": tls: failed to verify certificate: x509: certificate is valid for example.com, *.example.com, not localhost",
+      ] : can(regex(regex("(?m)^until .*gitlab-runner verify 2>&1 \\| .*grep -E '([^']+)'", base64decode(local.manager_user_data))[0], line))
+    ] == [true, true, false, false, false]
+    error_message = "The boot script must keep the manager only on the line that says GitLab accepted the token."
   }
 
   assert {
