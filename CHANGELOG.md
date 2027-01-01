@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.4.1](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/releases/v0.4.1)
+
+[Compare to previous version](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/compare/v0.4.0...v0.4.1)
+
+### Notes
+
+- The start-up check no longer passes when GitLab's certificate names another host. gitlab.com isn't affected. Applying this replaces the manager.
+
+### Bug Fixes
+
+- **manager**: don't keep a manager when GitLab's certificate is wrong ([e290796](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/commit/e29079670c79c06de886febc5b4dbb3f1da97575))
+
 ## [v0.4.0](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/releases/v0.4.0)
 
 [Compare to previous version](https://gitlab.com/phpboyscout/iac/terraform-aws-gitlab-runner-fleet/-/compare/v0.3.2...v0.4.0)
